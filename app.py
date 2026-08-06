@@ -1,32 +1,51 @@
 import streamlit as st
-from fastai.vision.all import *
+import torch
+from torchvision import transforms
+from PIL import Image
 
 st.set_page_config(page_title="Bear Classifier")
 
-st.title("Bear Classifier")
+CLASSES = ["black", "grizzly", "teddy"]
 
-st.write("Upload an image of a bear.")
+device = "cpu"
 
-import pathlib
-import platform
+model = torch.jit.load("bear_classifier.pt", map_location=device)
+model.eval()
 
-if platform.system() == "Windows":
-    pathlib.PosixPath = pathlib.WindowsPath
+transform = transforms.Compose([
+    transforms.Resize(256),
+    transforms.CenterCrop(224),
+    transforms.ToTensor(),
+    transforms.Normalize(
+        mean=[0.485, 0.456, 0.406],
+        std=[0.229, 0.224, 0.225]
+    ),
+])
 
-learn = load_learner("bear_classifier.pkl")
+st.title("🐻 Bear Classifier")
 
-uploaded_file = st.file_uploader(
-    "Choose an image",
+uploaded = st.file_uploader(
+    "Upload an image",
     type=["jpg", "jpeg", "png"]
 )
 
-if uploaded_file is not None:
-    img = PILImage.create(uploaded_file)
+if uploaded:
+    img = Image.open(uploaded).convert("RGB")
 
-    st.image(img, caption="Uploaded Image")
+    st.image(img)
 
-    pred, pred_idx, probs = learn.predict(img)
+    x = transform(img).unsqueeze(0)
 
-    st.success(f"Prediction: {pred}")
+    with torch.no_grad():
+        logits = model(x)
+        probs = torch.softmax(logits, dim=1)[0]
 
-    st.write(f"Confidence: {probs[pred_idx]:.2%}")
+    idx = probs.argmax().item()
+
+    st.success(f"Prediction: {CLASSES[idx]}")
+    st.write(f"Confidence: {probs[idx]:.2%}")
+
+    st.subheader("Probabilities")
+
+    for cls, p in zip(CLASSES, probs):
+        st.write(f"{cls}: {p:.2%}")
